@@ -1,0 +1,264 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="robots" content="noindex, nofollow">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Greg Wong · Photos</title>
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+<link rel="stylesheet" href="https://unpkg.com/leaflet.markercluster@1.5.3/dist/MarkerCluster.css">
+<style>
+  :root {
+    --paper: #f6efe1; --paper-edge: #e9dcc3; --ink: #3b2f25; --ink-soft: #7a6652;
+    --rust: #b0532c; --rust-dark: #8a3d1f; --line: #cdb994;
+  }
+  html, body { margin: 0; height: 100%; background: var(--paper-edge); color: var(--ink);
+    font-family: "Iowan Old Style", "Palatino Linotype", Palatino, Georgia, serif; }
+  #map { position: absolute; inset: 0; background: var(--paper-edge); }
+  /* Warm, slightly faded map, like an old atlas page */
+  /* Recolor OSM tiles: land to warm paper, water to dusty blue, parks to tan (see #warm filter below). */
+  .leaflet-tile-pane { filter: url(#warm); }
+  /* Soft vignette so the edges feel like paper */
+  .vignette { position: absolute; inset: 0; z-index: 400; pointer-events: none;
+    background: radial-gradient(ellipse at center, rgba(246,239,225,0) 55%, rgba(120,90,55,.22) 100%); }
+  header {
+    position: absolute; top: 14px; left: 58px; z-index: 1000; max-width: calc(100% - 90px);
+    background: var(--paper); padding: 10px 16px 9px; border: 1px solid var(--line); border-radius: 3px;
+    box-shadow: 0 2px 8px rgba(80,55,30,.18);
+  }
+  header h1 { margin: 0; font-size: 21px; font-weight: normal; letter-spacing: .04em; }
+  header p { margin: 3px 0 0; font-size: 13px; color: var(--ink-soft); font-style: italic; }
+  header .rule { height: 1px; margin: 6px 0 5px; background: repeating-linear-gradient(90deg, var(--line) 0 6px, transparent 6px 10px); }
+  header .count { font-style: normal; font-variant: small-caps; letter-spacing: .06em; }
+
+  /* Pins */
+  .pin { width: 14px; height: 14px; border-radius: 50%; background: var(--rust);
+    border: 2px solid var(--paper); box-shadow: 0 1px 3px rgba(60,35,15,.45); box-sizing: border-box; }
+  .pin:hover { background: var(--rust-dark); }
+  .cluster { display: flex; align-items: center; justify-content: center; border-radius: 50%;
+    background: rgba(176,83,44,.88); color: var(--paper); border: 2px solid var(--paper);
+    box-shadow: 0 0 0 4px rgba(176,83,44,.22), 0 1px 4px rgba(60,35,15,.35);
+    font: 600 13px/1 Georgia, serif; box-sizing: border-box; }
+
+  /* Controls and popups */
+  .leaflet-bar a, .leaflet-bar a:hover { background: var(--paper); color: var(--ink); border-color: var(--line); }
+  .leaflet-bar { border: 1px solid var(--line) !important; box-shadow: 0 2px 8px rgba(80,55,30,.18) !important; border-radius: 3px !important; }
+  .leaflet-popup-content-wrapper, .leaflet-popup-tip { background: var(--paper); color: var(--ink);
+    box-shadow: 0 3px 12px rgba(60,35,15,.3); }
+  .leaflet-popup-content-wrapper { border-radius: 3px; border: 1px solid var(--line); }
+  .leaflet-popup-content { margin: 12px 16px; font-family: inherit; }
+  .album-popup .place { font-size: 15px; margin-bottom: 4px; padding-bottom: 5px; border-bottom: 1px dashed var(--line); }
+  .album-popup ul { list-style: none; padding: 0; margin: 6px 0 0; }
+  .album-popup li { margin: 4px 0; }
+  .album-popup a { color: var(--rust); text-decoration: none; }
+  .album-popup a:hover { color: var(--rust-dark); text-decoration: underline; }
+  .album-popup .meta { color: var(--ink-soft); font-size: 12px; font-style: italic; }
+  .leaflet-container a.leaflet-popup-close-button { color: var(--ink-soft); }
+  .leaflet-control-attribution { background: rgba(246,239,225,.85) !important; color: var(--ink-soft); }
+  .leaflet-control-attribution a { color: var(--ink-soft); }
+
+  /* Album covers in popups */
+  .album-popup ul { max-height: 300px; overflow-y: auto; }
+  .album-popup li a.row { display: flex; align-items: center; gap: 10px; }
+  .thumb { width: 64px; height: 48px; flex: none; object-fit: cover; border-radius: 2px;
+    background: var(--paper-edge); border: 1px solid var(--line); }
+  .album-popup li .t { line-height: 1.25; }
+
+  /* Album list panel */
+  #toggle { position: absolute; top: 14px; right: 14px; z-index: 1001; cursor: pointer;
+    background: var(--paper); color: var(--ink); border: 1px solid var(--line); border-radius: 3px;
+    padding: 8px 14px; font: 15px Georgia, serif; letter-spacing: .04em; box-shadow: 0 2px 8px rgba(80,55,30,.18); }
+  #toggle:hover { color: var(--rust); }
+  #panel { position: absolute; top: 58px; right: 14px; bottom: 30px; width: 320px; z-index: 1001;
+    background: var(--paper); border: 1px solid var(--line); border-radius: 3px;
+    box-shadow: 0 3px 14px rgba(60,35,15,.25); display: none; flex-direction: column; }
+  #panel.open { display: flex; }
+  #search { margin: 12px 12px 6px; padding: 8px 10px; font: 15px Georgia, serif; color: var(--ink);
+    background: #fffaf0; border: 1px solid var(--line); border-radius: 3px; outline: none; }
+  #search:focus { border-color: var(--rust); }
+  #shown { margin: 0 14px 6px; font-size: 12px; color: var(--ink-soft); font-style: italic; }
+  #list { list-style: none; margin: 0; padding: 0 6px 8px; overflow-y: auto; flex: 1; border-top: 1px dashed var(--line); }
+  #list li { display: flex; align-items: center; gap: 10px; padding: 7px 8px; border-radius: 3px; cursor: pointer; }
+  #list li:hover { background: var(--paper-edge); }
+  #list .t { font-size: 15px; line-height: 1.25; }
+  #list .where { font-size: 12px; color: var(--ink-soft); font-style: italic; }
+  #list .show { margin-left: auto; flex: none; width: 30px; height: 30px; border-radius: 50%; cursor: pointer;
+    background: transparent; border: 1px solid var(--line); display: flex; align-items: center; justify-content: center; }
+  #list .show:hover { border-color: var(--rust); background: var(--paper); }
+  #list .show .dot { width: 10px; height: 10px; border-radius: 50%; background: var(--rust); border: 2px solid var(--paper); box-shadow: 0 0 0 1px var(--rust); }
+  @media (max-width: 600px) {
+    header { left: 50px; max-width: calc(100% - 150px); }
+    header p { display: none; }
+    #panel { left: 10px; right: 10px; width: auto; top: auto; height: 60%; bottom: 10px; }
+  }
+  /* Password screen */
+  #lock { position: fixed; inset: 0; z-index: 2000; display: flex; align-items: center; justify-content: center;
+    background: rgba(233,220,195,.82); backdrop-filter: blur(3px); }
+  #lock form { visibility: hidden; background: var(--paper); border: 1px solid var(--line); border-radius: 3px;
+    box-shadow: 0 6px 24px rgba(60,35,15,.25); padding: 24px 28px; width: min(320px, 86vw); text-align: center; }
+  #lock.ready form { visibility: visible; }
+  #lock h2 { margin: 0 0 4px; font-weight: normal; font-size: 22px; letter-spacing: .04em; }
+  #lock p { margin: 0 0 14px; font-size: 14px; color: var(--ink-soft); font-style: italic; }
+  #lock #pw { width: 100%; box-sizing: border-box; padding: 9px 10px; font: 16px Georgia, serif; color: var(--ink);
+    background: #fffaf0; border: 1px solid var(--line); border-radius: 3px; outline: none; }
+  #lock #pw:focus { border-color: var(--rust); }
+  #lock .remember input { accent-color: var(--rust); }
+  #lock .remember { display: block; margin: 10px 0 12px; font-size: 13px; color: var(--ink-soft); }
+  #lock button { width: 100%; padding: 9px; font: 15px Georgia, serif; letter-spacing: .05em; cursor: pointer;
+    background: var(--rust); color: var(--paper); border: none; border-radius: 3px; }
+  #lock button:hover { background: var(--rust-dark); }
+  #lock-msg { min-height: 18px; margin-top: 10px; font-size: 13px; color: var(--rust-dark); }
+</style>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true"><filter id="warm" color-interpolation-filters="sRGB"><feColorMatrix type="matrix" values="1.1105 .7080 -.8285 0 0  .5105 .7080 -.2285 0 0  -.0023 .6651 .2671 0 0  0 0 0 1 0"/></filter></svg>
+<div id="lock">
+  <form id="lock-form" autocomplete="off">
+    <h2>Greg Wong</h2>
+    <p>A private travel journal. Please enter the password.</p>
+    <input id="pw" type="password" aria-label="Password" autocomplete="current-password">
+    <label class="remember"><input id="remember" type="checkbox" checked> Remember on this device</label>
+    <button type="submit">Open</button>
+    <div id="lock-msg" role="status"></div>
+  </form>
+</div>
+<header>
+  <h1>Greg Wong</h1>
+  <div class="rule"></div>
+  <p><span class="count" id="count">A travel journal</span> · zoom in and pick a pin to open an album</p>
+</header>
+<button id="toggle" aria-expanded="false" aria-controls="panel">Albums</button>
+<aside id="panel" aria-label="Album list">
+  <input id="search" type="search" placeholder="Search albums or places" autocomplete="off">
+  <div id="shown"></div>
+  <ul id="list"></ul>
+</aside>
+<div class="vignette"></div>
+<div id="map"></div>
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script src="https://unpkg.com/leaflet.markercluster@1.5.3/dist/leaflet.markercluster.js"></script>
+<script>
+  const map = L.map('map', { worldCopyJump: true, minZoom: 1 }).setView([25, 0], 2);
+  L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
+    maxZoom: 18,
+    attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors'
+  }).addTo(map);
+
+  const clusters = L.markerClusterGroup({
+    showCoverageOnHover: false,
+    maxClusterRadius: 50,
+    iconCreateFunction: c => {
+      const n = c.getChildCount(), size = n < 10 ? 30 : n < 30 ? 36 : 44;
+      return L.divIcon({ html: '<div class="cluster" style="width:' + size + 'px;height:' + size + 'px">' + n + '</div>',
+        className: '', iconSize: [size, size] });
+    }
+  });
+  const pinIcon = L.divIcon({ html: '<div class="pin"></div>', className: '', iconSize: [14, 14], popupAnchor: [0, -6] });
+
+  const esc = s => String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+
+  function start(data) {
+      // Albums that share the same spot are grouped into one pin.
+      const spots = new Map();
+      for (const album of data.albums) {
+        for (const p of album.places) {
+          const key = p.lat.toFixed(3) + ',' + p.lng.toFixed(3);
+          if (!spots.has(key)) spots.set(key, { lat: p.lat, lng: p.lng, place: p.name, albums: [] });
+          spots.get(key).albums.push(album);
+        }
+      }
+      const thumb = (a, w, h) => a.cover
+        ? `<img class="thumb" loading="lazy" alt="" src="${esc(a.cover)}=w${w}-h${h}-c">` : '';
+      const markerOf = new Map();   // album -> its first pin
+      for (const s of spots.values()) {
+        const items = s.albums.map(a =>
+          `<li><a class="row" href="${esc(a.url)}" target="_blank" rel="noopener">${thumb(a, 128, 96)}` +
+          `<span class="t">${esc(a.title)}` + (a.year && !a.title.includes(String(a.year)) ? ` <span class="meta">${esc(a.year)}</span>` : '') +
+          `</span></a></li>`).join('');
+        const html = `<div class="album-popup"><div class="place">${esc(s.place)}</div><ul>${items}</ul></div>`;
+        const m = L.marker([s.lat, s.lng], { title: s.place, icon: pinIcon }).bindPopup(html, { maxWidth: 300, minWidth: 220 });
+        clusters.addLayer(m);
+        for (const a of s.albums) if (!markerOf.has(a)) markerOf.set(a, m);
+      }
+
+      // Album list panel with search
+      const list = document.getElementById('list'), search = document.getElementById('search');
+      const sorted = [...data.albums].sort((a, b) => a.title.localeCompare(b.title, undefined, { numeric: true }));
+      const rows = sorted.map(a => {
+        const li = document.createElement('li');
+        const where = a.places.map(p => p.name).join(' · ');
+        li.innerHTML = thumb(a, 128, 96) + `<div><div class="t">${esc(a.title)}</div><div class="where">${esc(where)}</div></div>` +
+          `<button class="show" type="button" title="Show on map" aria-label="Show ${esc(a.title)} on the map"><span class="dot"></span></button>`;
+        li.dataset.q = (a.title + ' ' + where + ' ' + (a.year || '')).toLowerCase();
+        // Clicking an album opens it in Google Photos; the pin button shows it on the map.
+        li.addEventListener('click', e => {
+          if (e.target.closest('a, button')) return;
+          window.open(a.url, '_blank', 'noopener');
+        });
+        li.querySelector('.show').addEventListener('click', () => {
+          const m = markerOf.get(a);
+          if (window.innerWidth <= 600) setPanel(false);
+          m.getPopup().options.autoPanPaddingBottomRight = L.point(window.innerWidth > 600 ? 350 : 10, 20);
+          clusters.zoomToShowLayer(m, () => m.openPopup());
+        });
+        list.appendChild(li);
+        return li;
+      });
+      const shown = document.getElementById('shown');
+      const filter = () => {
+        const q = search.value.trim().toLowerCase(); let n = 0;
+        for (const li of rows) { const ok = !q || q.split(/\s+/).every(w => li.dataset.q.includes(w)); li.style.display = ok ? '' : 'none'; n += ok; }
+        shown.textContent = q ? n + ' of ' + rows.length + ' albums' : rows.length + ' albums, A to Z';
+      };
+      search.addEventListener('input', filter); filter();
+      const panel = document.getElementById('panel'), toggle = document.getElementById('toggle');
+      const setPanel = open => { panel.classList.toggle('open', open); toggle.setAttribute('aria-expanded', open); toggle.textContent = open ? 'Close' : 'Albums'; if (open && window.innerWidth > 600) search.focus(); };
+      toggle.addEventListener('click', () => setPanel(!panel.classList.contains('open')));
+      document.addEventListener('keydown', e => { if (e.key === 'Escape') setPanel(false); });
+      map.addLayer(clusters);
+      document.getElementById('count').textContent = data.albums.length + ' albums · ' + spots.size + ' places';
+      // Start zoomed out just enough to show every pin, Hawaii to Japan.
+      map.fitBounds(clusters.getBounds(), { padding: [30, 30], maxZoom: 3 });
+  }
+
+  // ---- Password lock: albums.enc.json is AES-GCM encrypted with a key from PBKDF2(password). ----
+  const b64 = s => Uint8Array.from(atob(s), c => c.charCodeAt(0));
+  const enc = fetch('albums.enc.json', { cache: 'no-cache' }).then(r => r.json());
+  async function deriveKey(pw, e) {
+    const base = await crypto.subtle.importKey('raw', new TextEncoder().encode(pw), 'PBKDF2', false, ['deriveKey']);
+    return crypto.subtle.deriveKey({ name: 'PBKDF2', hash: 'SHA-256', salt: b64(e.salt), iterations: e.iter },
+      base, { name: 'AES-GCM', length: 256 }, true, ['decrypt']);
+  }
+  async function openWith(key, e) {
+    const plain = await crypto.subtle.decrypt({ name: 'AES-GCM', iv: b64(e.iv) }, key, b64(e.data));
+    return JSON.parse(new TextDecoder().decode(plain));
+  }
+  const lock = document.getElementById('lock'), form = document.getElementById('lock-form'),
+        pwInput = document.getElementById('pw'), msg = document.getElementById('lock-msg');
+  function unlocked(data) { lock.remove(); start(data); }
+  (async () => {
+    const e = await enc;
+    const saved = localStorage.getItem('gw-key-' + e.salt);   // key is tied to this encryption, so a new password invalidates it
+    if (saved) {
+      try {
+        const key = await crypto.subtle.importKey('raw', b64(saved), 'AES-GCM', false, ['decrypt']);
+        return unlocked(await openWith(key, e));
+      } catch (_) { localStorage.removeItem('gw-key-' + e.salt); }
+    }
+    lock.classList.add('ready'); pwInput.focus();
+  })().catch(err => { msg.textContent = 'Could not load the albums. Please try again later.'; console.error(err); });
+  form.addEventListener('submit', async ev => {
+    ev.preventDefault();
+    msg.textContent = 'Opening…';
+    try {
+      const e = await enc, key = await deriveKey(pwInput.value, e), data = await openWith(key, e);
+      if (document.getElementById('remember').checked) {
+        const raw = new Uint8Array(await crypto.subtle.exportKey('raw', key));
+        localStorage.setItem('gw-key-' + e.salt, btoa(String.fromCharCode(...raw)));
+      }
+      unlocked(data);
+    } catch (_) { msg.textContent = 'That password didn\u2019t work.'; pwInput.select(); }
+  });
+</script>
+</body>
+</html>
