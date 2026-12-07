@@ -149,8 +149,11 @@
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
 <script src="https://unpkg.com/leaflet.markercluster@1.5.3/dist/leaflet.markercluster.js"></script>
 <script>
-  const WORLD = L.latLngBounds([[-85, -180], [85, 180]]);
-  const map = L.map('map', { minZoom: 1, maxZoom: 10, maxBounds: WORLD, maxBoundsViscosity: 1 }).setView([25, 0], 2);
+  const WORLD = L.latLngBounds([[-60, -180], [85, 180]]);   // one world, Antarctica left off
+  const map = L.map('map', { minZoom: 1, maxZoom: 10, zoomSnap: 0.25, maxBounds: WORLD, maxBoundsViscosity: 1 }).setView([25, 0], 2);
+  // Never zoom out past the point where the world fills the window's width.
+  const fitMinZoom = () => map.setMinZoom(Math.max(1, Math.floor(Math.log2(map.getSize().x / 256) * 4) / 4));
+  fitMinZoom(); map.on('resize', fitMinZoom);
   map.attributionControl.addAttribution('Countries: <a href="https://www.naturalearthdata.com/">Natural Earth</a>');
 
   // ---- Base map: sea, country shapes, terrain shading, labels ----
