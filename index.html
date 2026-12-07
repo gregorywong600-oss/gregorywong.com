@@ -163,6 +163,8 @@
       style: () => ({ fillColor: css('--land'), fillOpacity: 1, color: 'rgba(95,65,35,.55)', weight: 0.8 }) }).addTo(map));
   ['relief', 'relief2'].forEach((name, i) => {   // two layers so the shading reads at world scale
     const p = map.createPane(name); p.classList.add('relief-pane'); p.style.zIndex = 360 + i;
+    // Fill gaps between tiles with Esri's own ocean color so the sea darkens evenly.
+    L.rectangle([[-89, -720], [89, 720]], { pane: name, interactive: false, stroke: false, fillColor: '#9ebcd8', fillOpacity: 1 }).addTo(map);
     L.tileLayer('https://services.arcgisonline.com/ArcGIS/rest/services/World_Shaded_Relief/MapServer/tile/{z}/{y}/{x}',
       { pane: name, maxNativeZoom: 13, attribution: i ? '' : 'Terrain &copy; Esri' }).addTo(map);
   });
