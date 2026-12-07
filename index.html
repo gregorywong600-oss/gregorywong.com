@@ -14,12 +14,23 @@
   }
   html, body { margin: 0; height: 100%; background: var(--paper-edge); color: var(--ink);
     font-family: "Iowan Old Style", "Palatino Linotype", Palatino, Georgia, serif; }
-  #map { position: absolute; inset: 0; background: var(--paper-edge); }
-  /* Warm, slightly faded map, like an old atlas page */
-  /* Recolor OSM tiles: land to warm paper, water to dusty blue, parks to tan (see #warm filter below). */
-  .leaflet-tile-pane { filter: url(#warm); }
+  #map { position: absolute; inset: 0; background: var(--sea); }
+  /* Map look: navy sea, warm sand land drawn from country shapes, Esri terrain shading multiplied on top. */
+  :root { --sea: #2b4061; --land: #d9c09a; --visited: #e2a95a; }
+  .leaflet-pane.land-pane { filter: drop-shadow(0 2px 3px rgba(0,0,0,.45)); }
+  .leaflet-pane.relief-pane { mix-blend-mode: multiply; pointer-events: none; filter: grayscale(1) contrast(1.35) brightness(1.02); }
+  /* Country and ocean names; smaller countries appear as you zoom in */
+  .clab span { position: absolute; transform: translate(-50%, -50%); white-space: nowrap; display: none;
+    font: 12px Georgia, serif; font-variant: small-caps; letter-spacing: .12em; color: #3a2614;
+    text-shadow: 0 0 3px rgba(236,222,196,.95), 0 0 6px rgba(236,222,196,.7); }
+  .clab.ocean span { display: block; color: rgba(200,214,232,.55); font-style: italic; font-variant: normal;
+    letter-spacing: .08em; text-shadow: none; }
+  [data-z="2"] .clab.r2 span, [data-z="3"] .clab.r2 span, [data-z="3"] .clab.r3 span,
+  [data-z="4"] .clab span, [data-z="5"] .clab span { display: block; }
+  [data-z="5"] .clab span { font-size: 14px; }
+  [data-z="5"] .clab.ocean span { display: none; }
   /* Soft vignette so the edges feel like paper */
-  .vignette { position: absolute; inset: 0; z-index: 400; pointer-events: none;
+  .vignette { display: none; position: absolute; inset: 0; z-index: 400; pointer-events: none;
     background: radial-gradient(ellipse at center, rgba(246,239,225,0) 55%, rgba(120,90,55,.22) 100%); }
   header {
     position: absolute; top: 14px; left: 58px; z-index: 1000; max-width: calc(100% - 90px);
@@ -111,7 +122,6 @@
 </style>
 </head>
 <body>
-<svg width="0" height="0" style="position:absolute" aria-hidden="true"><filter id="warm" color-interpolation-filters="sRGB"><feColorMatrix type="matrix" values="1.1105 .7080 -.8285 0 0  .5105 .7080 -.2285 0 0  -.0023 .6651 .2671 0 0  0 0 0 1 0"/></filter></svg>
 <div id="lock">
   <form id="lock-form" autocomplete="off">
     <h2>Greg Wong</h2>
@@ -138,11 +148,50 @@
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
 <script src="https://unpkg.com/leaflet.markercluster@1.5.3/dist/leaflet.markercluster.js"></script>
 <script>
-  const map = L.map('map', { worldCopyJump: true, minZoom: 1 }).setView([25, 0], 2);
-  L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
-    maxZoom: 18,
-    attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors'
-  }).addTo(map);
+  const map = L.map('map', { worldCopyJump: true, minZoom: 1, maxZoom: 10 }).setView([25, 0], 2);
+  map.attributionControl.addAttribution('Countries: <a href="https://www.naturalearthdata.com/">Natural Earth</a>');
+
+  // ---- Base map: sea, country shapes, terrain shading, labels ----
+  map.createPane('sea').style.zIndex = 300;
+  // A sea-colored layer inside the map so the terrain shading can multiply over it.
+  L.rectangle([[-89, -720], [89, 720]], { pane: 'sea', interactive: false, stroke: false,
+    fillColor: getComputedStyle(document.documentElement).getPropertyValue('--sea').trim(), fillOpacity: 1 }).addTo(map);
+  map.createPane('land').classList.add('land-pane'); map.getPane('land').style.zIndex = 350;
+  const css = v => getComputedStyle(document.documentElement).getPropertyValue(v).trim();
+  const countries = fetch('countries.json').then(r => r.json()).then(geo =>
+    L.geoJSON(geo, { pane: 'land', interactive: false,
+      style: () => ({ fillColor: css('--land'), fillOpacity: 1, color: 'rgba(95,65,35,.55)', weight: 0.8 }) }).addTo(map));
+  ['relief', 'relief2'].forEach((name, i) => {   // two layers so the shading reads at world scale
+    const p = map.createPane(name); p.classList.add('relief-pane'); p.style.zIndex = 360 + i;
+    L.tileLayer('https://services.arcgisonline.com/ArcGIS/rest/services/World_Shaded_Relief/MapServer/tile/{z}/{y}/{x}',
+      { pane: name, maxNativeZoom: 13, attribution: i ? '' : 'Terrain &copy; Esri' }).addTo(map);
+  });
+  map.createPane('labels').style.zIndex = 450; map.getPane('labels').style.pointerEvents = 'none';
+  const label = (n, lat, lng, cls) => L.marker([lat, lng], { pane: 'labels', interactive: false, keyboard: false,
+    icon: L.divIcon({ className: 'clab ' + cls, html: '<span>' + n + '</span>', iconSize: [0, 0] }) }).addTo(map);
+  fetch('labels.json').then(r => r.json()).then(ls => ls.forEach(([n, lat, lng, r]) => label(n, lat, lng, 'r' + r)));
+  [['Pacific Ocean', 5, -140], ['Atlantic Ocean', 15, -38], ['Indian Ocean', -20, 78], ['Pacific Ocean', 10, 160]]
+    .forEach(([n, lat, lng]) => label(n, lat, lng, 'ocean'));
+  const zoomClass = () => { const z = map.getZoom(); map.getContainer().dataset.z = z >= 5 ? 5 : z >= 4 ? 4 : z >= 3 ? 3 : 2; };
+  map.on('zoomend', zoomClass); zoomClass();
+
+  // Highlight countries that hold at least one pin (nudging coastal pins that sit just offshore).
+  function inRing(x, y, ring) { let c = false;
+    for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
+      const [xi, yi] = ring[i], [xj, yj] = ring[j];
+      if ((yi > y) !== (yj > y) && x < (xj - xi) * (y - yi) / (yj - yi) + xi) c = !c; }
+    return c; }
+  const inCountry = (f, x, y) => f.geometry.coordinates.some(poly => inRing(x, y, poly[0]) && !poly.slice(1).some(h => inRing(x, y, h)));
+  function highlightVisited(points) {
+    countries.then(layer => {
+      const feats = []; layer.eachLayer(l => feats.push(l));
+      const hit = new Set();
+      for (const [lat, lng] of points) {
+        outer: for (const d of [0, .15, .3, .5, .8]) for (const [dx, dy] of [[0,0],[d,0],[-d,0],[0,d],[0,-d],[d,d],[-d,-d],[d,-d],[-d,d]]) {
+          const l = feats.find(l => inCountry(l.feature, lng + dx, lat + dy)); if (l) { hit.add(l); break outer; } } }
+      hit.forEach(l => l.setStyle({ fillColor: css('--visited') }));
+    });
+  }
 
   const clusters = L.markerClusterGroup({
     showCoverageOnHover: false,
@@ -219,6 +268,7 @@
       document.getElementById('count').textContent = data.albums.length + ' albums · ' + spots.size + ' places';
       // Start zoomed out just enough to show every pin, Hawaii to Japan.
       map.fitBounds(clusters.getBounds(), { padding: [30, 30], maxZoom: 3 });
+      highlightVisited(data.albums.flatMap(a => a.places.map(p => [p.lat, p.lng])));
   }
 
   // ---- Password lock: albums.enc.json is AES-GCM encrypted with a key from PBKDF2(password). ----
