@@ -17,7 +17,8 @@
   #map { position: absolute; inset: 0; background: #1b2a41; }
   /* Map look: navy sea, warm sand land drawn from country shapes, Esri terrain shading multiplied on top. */
   :root { --sea: #1b2a41; --land: #d9c09a; --visited: #e2a95a; }
-  .leaflet-pane.land-pane { filter: drop-shadow(0 2px 3px rgba(0,0,0,.45)); }
+  /* Water comes from the terrain tiles: #water keeps only their sea, rivers and lakes, painted in the sea color. */
+  .leaflet-pane.water-pane { filter: url(#water); pointer-events: none; }
   .relief-pane > svg { z-index: 0; } .relief-pane > .leaflet-layer { z-index: 1; }
   /* Terrain shading only: the #shade filter turns the terrain tiles' own sea (and coastline) white, so the
      country shapes alone decide where the coast is. */
@@ -135,6 +136,8 @@
   <feColorMatrix in="SourceGraphic" type="matrix" values="0.2928 0.9848 0.0994 0 -0.1785  0.2928 0.9848 0.0994 0 -0.1785  0.2928 0.9848 0.0994 0 -0.1785  0 0 0 1 0" result="g"/>
   <feColorMatrix in="SourceGraphic" type="matrix" values="0 0 0 0 1  0 0 0 0 1  0 0 0 0 1  -7.35 0 7.35 0 -0.294" result="sea"/>
   <feComposite in="sea" in2="g" operator="over"/>
+</filter><filter id="water" color-interpolation-filters="sRGB">
+  <feColorMatrix type="matrix" values="0 0 0 0 0.106  0 0 0 0 0.165  0 0 0 0 0.255  -7.35 0 7.35 0 -0.294"/>
 </filter></svg>
 <div id="lock">
   <form id="lock-form" autocomplete="off">
@@ -172,22 +175,25 @@
 
   // ---- Base map: sea, country shapes, terrain shading, labels ----
   map.createPane('sea').style.zIndex = 300;
-  // A sea-colored layer inside the map so the terrain shading can multiply over it.
+  // The base is land-colored: the water layer from the terrain tiles draws the real coastlines, rivers and lakes on top.
   L.rectangle(WORLD, { pane: 'sea', interactive: false, stroke: false,
-    fillColor: getComputedStyle(document.documentElement).getPropertyValue('--sea').trim(), fillOpacity: 1 }).addTo(map);
+    fillColor: getComputedStyle(document.documentElement).getPropertyValue('--land').trim(), fillOpacity: 1 }).addTo(map);
   map.createPane('land').classList.add('land-pane'); map.getPane('land').style.zIndex = 350;
   const css = v => getComputedStyle(document.documentElement).getPropertyValue(v).trim();
-  // Country shapes (compact TopoJSON): a lightly simplified file first, full detail when you zoom in.
-  let land = null, visitedPts = [], detailed = 0, shown = -1;
+  // Country shapes (compact TopoJSON) only color countries and draw the borders between them, never the coast.
+  let land = null, borders = null, visitedPts = [], detailed = 0, shown = -1;
   function loadLand(url, level) {
-    return fetch(url).then(r => r.json()).then(t => topojson.feature(t, t.objects.countries)).then(geo => {
-      const layer = L.geoJSON(geo, { pane: 'land', interactive: false,
-        style: () => ({ fillColor: css('--land'), fillOpacity: 1, color: 'rgba(95,65,35,.55)', weight: 0.8 }) });
+    return fetch(url).then(r => r.json()).then(t => {
       if (level < shown) return;   // a more detailed file already arrived
       shown = level;
-      colorVisited(layer); layer.addTo(map);
+      const layer = L.geoJSON(topojson.feature(t, t.objects.countries), { pane: 'land', interactive: false,
+        style: () => ({ fillColor: css('--land'), fillOpacity: 1, stroke: false }) });
+      const lines = L.geoJSON(topojson.mesh(t, t.objects.countries, (a, b) => a !== b), { pane: 'land', interactive: false,
+        style: () => ({ color: 'rgba(95,65,35,.55)', weight: 0.8, fill: false }) });
+      colorVisited(layer); layer.addTo(map); lines.addTo(map);
       if (land) map.removeLayer(land);
-      land = layer;
+      if (borders) map.removeLayer(borders);
+      land = layer; borders = lines;
     });
   }
   loadLand('countries-lite.topo.json', 0);
@@ -197,12 +203,14 @@
     if (detailed < 1 && z >= 5) { detailed = 1; loadLand('countries-full.topo.json', 1); }
     if (detailed < 2 && z >= 7) { detailed = 2; loadLand('countries-10m.topo.json', 2); }
   });
+  const TILES = 'https://services.arcgisonline.com/ArcGIS/rest/services/World_Shaded_Relief/MapServer/tile/{z}/{y}/{x}';
+  map.createPane('water').classList.add('water-pane'); map.getPane('water').style.zIndex = 357;
+  L.tileLayer(TILES, { pane: 'water', maxNativeZoom: 13, noWrap: true, bounds: WORLD }).addTo(map);
   ['relief', 'relief2'].forEach((name, i) => {   // two layers so the shading reads at world scale
     const p = map.createPane(name); p.classList.add('relief-pane'); p.style.zIndex = 360 + i;
     // Fill gaps between tiles with Esri's own ocean color (the #shade filter turns it white).
     L.rectangle(WORLD, { pane: name, interactive: false, stroke: false, fillColor: '#9ebcd8', fillOpacity: 1 }).addTo(map);
-    L.tileLayer('https://services.arcgisonline.com/ArcGIS/rest/services/World_Shaded_Relief/MapServer/tile/{z}/{y}/{x}',
-      { pane: name, maxNativeZoom: 13, noWrap: true, bounds: WORLD, attribution: i ? '' : 'Terrain &copy; Esri' }).addTo(map);
+    L.tileLayer(TILES, { pane: name, maxNativeZoom: 13, noWrap: true, bounds: WORLD, attribution: i ? '' : 'Terrain &copy; Esri' }).addTo(map);
   });
   // Cover anything drawn past the 180° edges so only one world shows.
   map.createPane('curtain').style.zIndex = 370;
