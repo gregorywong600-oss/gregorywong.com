@@ -154,6 +154,7 @@
 <div id="map"></div>
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
 <script src="https://unpkg.com/leaflet.markercluster@1.5.3/dist/leaflet.markercluster.js"></script>
+<script src="https://unpkg.com/topojson-client@3.1.0/dist/topojson-client.min.js"></script>
 <script>
   const WORLD = L.latLngBounds([[-60, -180], [85, 180]]);   // one world, Antarctica left off
   const map = L.map('map', { minZoom: 1, maxZoom: 10, zoomSnap: 0.25, maxBounds: WORLD, maxBoundsViscosity: 1 }).setView([25, 0], 2);
@@ -169,10 +170,10 @@
     fillColor: getComputedStyle(document.documentElement).getPropertyValue('--sea').trim(), fillOpacity: 1 }).addTo(map);
   map.createPane('land').classList.add('land-pane'); map.getPane('land').style.zIndex = 350;
   const css = v => getComputedStyle(document.documentElement).getPropertyValue(v).trim();
-  // Country shapes: a light file first, swapped for a detailed one when you zoom in.
+  // Country shapes (compact TopoJSON): a lightly simplified file first, full detail when you zoom in.
   let land = null, visitedPts = [], detailed = false;
   function loadLand(url) {
-    return fetch(url).then(r => r.json()).then(geo => {
+    return fetch(url).then(r => r.json()).then(t => topojson.feature(t, t.objects.countries)).then(geo => {
       const layer = L.geoJSON(geo, { pane: 'land', interactive: false,
         style: () => ({ fillColor: css('--land'), fillOpacity: 1, color: 'rgba(95,65,35,.55)', weight: 0.8 }) });
       colorVisited(layer); layer.addTo(map);
@@ -180,8 +181,8 @@
       land = layer;
     });
   }
-  loadLand('countries-110m.json');
-  map.on('zoomend', () => { if (!detailed && map.getZoom() >= 4) { detailed = true; loadLand('countries-50m.json'); } });
+  loadLand('countries-lite.topo.json');
+  map.on('zoomend', () => { if (!detailed && map.getZoom() >= 5) { detailed = true; loadLand('countries-full.topo.json'); } });
   ['relief', 'relief2'].forEach((name, i) => {   // two layers so the shading reads at world scale
     const p = map.createPane(name); p.classList.add('relief-pane'); p.style.zIndex = 360 + i;
     // Fill gaps between tiles with Esri's own ocean color so the sea darkens evenly.
@@ -222,7 +223,8 @@
       const [xi, yi] = ring[i], [xj, yj] = ring[j];
       if ((yi > y) !== (yj > y) && x < (xj - xi) * (y - yi) / (yj - yi) + xi) c = !c; }
     return c; }
-  const inCountry = (f, x, y) => f.geometry.coordinates.some(poly => inRing(x, y, poly[0]) && !poly.slice(1).some(h => inRing(x, y, h)));
+  const polys = g => g.type === 'Polygon' ? [g.coordinates] : g.coordinates;
+  const inCountry = (f, x, y) => polys(f.geometry).some(poly => inRing(x, y, poly[0]) && !poly.slice(1).some(h => inRing(x, y, h)));
   function colorVisited(layer) {
     const feats = []; layer.eachLayer(l => feats.push(l));
     const hit = new Set();
