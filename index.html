@@ -18,6 +18,7 @@
   /* Map look: navy sea, warm sand land drawn from country shapes, Esri terrain shading multiplied on top. */
   :root { --sea: #2b4061; --land: #d9c09a; --visited: #e2a95a; }
   .leaflet-pane.land-pane { filter: drop-shadow(0 2px 3px rgba(0,0,0,.45)); }
+  .relief-pane > svg { z-index: 0; } .relief-pane > .leaflet-layer { z-index: 1; }
   .leaflet-pane.relief-pane { mix-blend-mode: multiply; pointer-events: none; filter: grayscale(1) contrast(1.35) brightness(1.02); }
   /* Country and ocean names; smaller countries appear as you zoom in */
   .clab span { position: absolute; transform: translate(-50%, -50%); white-space: nowrap; display: none;
