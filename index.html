@@ -10,11 +10,11 @@
 <style>
   :root {
     --paper: #f6efe1; --paper-edge: #e9dcc3; --ink: #3b2f25; --ink-soft: #7a6652;
-    --rust: #b0532c; --rust-dark: #8a3d1f; --line: #cdb994;
+    --rust: #b0532c; --rust-dark: #8a3d1f; --pin: #7a2416; --line: #cdb994;
   }
   html, body { margin: 0; height: 100%; background: var(--paper-edge); color: var(--ink);
     font-family: "Iowan Old Style", "Palatino Linotype", Palatino, Georgia, serif; }
-  #map { position: absolute; inset: 0; background: var(--sea); }
+  #map { position: absolute; inset: 0; background: #1b2a41; }
   /* Map look: navy sea, warm sand land drawn from country shapes, Esri terrain shading multiplied on top. */
   :root { --sea: #2b4061; --land: #d9c09a; --visited: #e2a95a; }
   .leaflet-pane.land-pane { filter: drop-shadow(0 2px 3px rgba(0,0,0,.45)); }
@@ -44,12 +44,12 @@
   header .count { font-style: normal; font-variant: small-caps; letter-spacing: .06em; }
 
   /* Pins */
-  .pin { width: 14px; height: 14px; border-radius: 50%; background: var(--rust);
-    border: 2px solid var(--paper); box-shadow: 0 1px 3px rgba(60,35,15,.45); box-sizing: border-box; }
-  .pin:hover { background: var(--rust-dark); }
+  .pin { width: 14px; height: 14px; border-radius: 50%; background: var(--pin);
+    border: 2px solid var(--paper); box-shadow: 0 0 0 1px rgba(30,12,5,.75), 0 1px 4px rgba(0,0,0,.5); box-sizing: border-box; }
+  .pin:hover { background: #4f160c; }
   .cluster { display: flex; align-items: center; justify-content: center; border-radius: 50%;
-    background: rgba(176,83,44,.88); color: var(--paper); border: 2px solid var(--paper);
-    box-shadow: 0 0 0 4px rgba(176,83,44,.22), 0 1px 4px rgba(60,35,15,.35);
+    background: var(--pin); color: var(--paper); border: 2px solid var(--paper);
+    box-shadow: 0 0 0 1px rgba(30,12,5,.75), 0 0 0 5px rgba(246,239,225,.28), 0 1px 5px rgba(0,0,0,.5);
     font: 600 13px/1 Georgia, serif; box-sizing: border-box; }
 
   /* Controls and popups */
@@ -149,26 +149,41 @@
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
 <script src="https://unpkg.com/leaflet.markercluster@1.5.3/dist/leaflet.markercluster.js"></script>
 <script>
-  const map = L.map('map', { worldCopyJump: true, minZoom: 1, maxZoom: 10 }).setView([25, 0], 2);
+  const WORLD = L.latLngBounds([[-85, -180], [85, 180]]);
+  const map = L.map('map', { minZoom: 1, maxZoom: 10, maxBounds: WORLD, maxBoundsViscosity: 1 }).setView([25, 0], 2);
   map.attributionControl.addAttribution('Countries: <a href="https://www.naturalearthdata.com/">Natural Earth</a>');
 
   // ---- Base map: sea, country shapes, terrain shading, labels ----
   map.createPane('sea').style.zIndex = 300;
   // A sea-colored layer inside the map so the terrain shading can multiply over it.
-  L.rectangle([[-89, -720], [89, 720]], { pane: 'sea', interactive: false, stroke: false,
+  L.rectangle(WORLD, { pane: 'sea', interactive: false, stroke: false,
     fillColor: getComputedStyle(document.documentElement).getPropertyValue('--sea').trim(), fillOpacity: 1 }).addTo(map);
   map.createPane('land').classList.add('land-pane'); map.getPane('land').style.zIndex = 350;
   const css = v => getComputedStyle(document.documentElement).getPropertyValue(v).trim();
-  const countries = fetch('countries.json').then(r => r.json()).then(geo =>
-    L.geoJSON(geo, { pane: 'land', interactive: false,
-      style: () => ({ fillColor: css('--land'), fillOpacity: 1, color: 'rgba(95,65,35,.55)', weight: 0.8 }) }).addTo(map));
+  // Country shapes: a light file first, swapped for a detailed one when you zoom in.
+  let land = null, visitedPts = [], detailed = false;
+  function loadLand(url) {
+    return fetch(url).then(r => r.json()).then(geo => {
+      const layer = L.geoJSON(geo, { pane: 'land', interactive: false,
+        style: () => ({ fillColor: css('--land'), fillOpacity: 1, color: 'rgba(95,65,35,.55)', weight: 0.8 }) });
+      colorVisited(layer); layer.addTo(map);
+      if (land) map.removeLayer(land);
+      land = layer;
+    });
+  }
+  loadLand('countries-110m.json');
+  map.on('zoomend', () => { if (!detailed && map.getZoom() >= 4) { detailed = true; loadLand('countries-50m.json'); } });
   ['relief', 'relief2'].forEach((name, i) => {   // two layers so the shading reads at world scale
     const p = map.createPane(name); p.classList.add('relief-pane'); p.style.zIndex = 360 + i;
     // Fill gaps between tiles with Esri's own ocean color so the sea darkens evenly.
-    L.rectangle([[-89, -720], [89, 720]], { pane: name, interactive: false, stroke: false, fillColor: '#9ebcd8', fillOpacity: 1 }).addTo(map);
+    L.rectangle(WORLD, { pane: name, interactive: false, stroke: false, fillColor: '#9ebcd8', fillOpacity: 1 }).addTo(map);
     L.tileLayer('https://services.arcgisonline.com/ArcGIS/rest/services/World_Shaded_Relief/MapServer/tile/{z}/{y}/{x}',
-      { pane: name, maxNativeZoom: 13, attribution: i ? '' : 'Terrain &copy; Esri' }).addTo(map);
+      { pane: name, maxNativeZoom: 13, noWrap: true, bounds: WORLD, attribution: i ? '' : 'Terrain &copy; Esri' }).addTo(map);
   });
+  // Cover anything drawn past the 180° edges so only one world shows.
+  map.createPane('curtain').style.zIndex = 370;
+  [[[-90, -1080], [90, -180]], [[-90, 180], [90, 1080]]].forEach(b =>
+    L.rectangle(b, { pane: 'curtain', interactive: false, stroke: false, fillColor: '#1b2a41', fillOpacity: 1 }).addTo(map));
   map.createPane('labels').style.zIndex = 450; map.getPane('labels').style.pointerEvents = 'none';
   const label = (n, lat, lng, cls) => L.marker([lat, lng], { pane: 'labels', interactive: false, keyboard: false,
     icon: L.divIcon({ className: 'clab ' + cls, html: '<span>' + n + '</span>', iconSize: [0, 0] }) }).addTo(map);
@@ -185,16 +200,15 @@
       if ((yi > y) !== (yj > y) && x < (xj - xi) * (y - yi) / (yj - yi) + xi) c = !c; }
     return c; }
   const inCountry = (f, x, y) => f.geometry.coordinates.some(poly => inRing(x, y, poly[0]) && !poly.slice(1).some(h => inRing(x, y, h)));
-  function highlightVisited(points) {
-    countries.then(layer => {
-      const feats = []; layer.eachLayer(l => feats.push(l));
-      const hit = new Set();
-      for (const [lat, lng] of points) {
-        outer: for (const d of [0, .15, .3, .5, .8]) for (const [dx, dy] of [[0,0],[d,0],[-d,0],[0,d],[0,-d],[d,d],[-d,-d],[d,-d],[-d,d]]) {
-          const l = feats.find(l => inCountry(l.feature, lng + dx, lat + dy)); if (l) { hit.add(l); break outer; } } }
-      hit.forEach(l => l.setStyle({ fillColor: css('--visited') }));
-    });
+  function colorVisited(layer) {
+    const feats = []; layer.eachLayer(l => feats.push(l));
+    const hit = new Set();
+    for (const [lat, lng] of visitedPts) {
+      outer: for (const d of [0, .15, .3, .5, .8]) for (const [dx, dy] of [[0,0],[d,0],[-d,0],[0,d],[0,-d],[d,d],[-d,-d],[d,-d],[-d,d]]) {
+        const l = feats.find(l => inCountry(l.feature, lng + dx, lat + dy)); if (l) { hit.add(l); break outer; } } }
+    hit.forEach(l => l.setStyle({ fillColor: css('--visited') }));
   }
+  function highlightVisited(points) { visitedPts = points; if (land) colorVisited(land); }
 
   const clusters = L.markerClusterGroup({
     showCoverageOnHover: false,
