@@ -16,10 +16,12 @@
     font-family: "Iowan Old Style", "Palatino Linotype", Palatino, Georgia, serif; }
   #map { position: absolute; inset: 0; background: #1b2a41; }
   /* Map look: navy sea, warm sand land drawn from country shapes, Esri terrain shading multiplied on top. */
-  :root { --sea: #2b4061; --land: #d9c09a; --visited: #e2a95a; }
+  :root { --sea: #1b2a41; --land: #d9c09a; --visited: #e2a95a; }
   .leaflet-pane.land-pane { filter: drop-shadow(0 2px 3px rgba(0,0,0,.45)); }
   .relief-pane > svg { z-index: 0; } .relief-pane > .leaflet-layer { z-index: 1; }
-  .leaflet-pane.relief-pane { mix-blend-mode: multiply; pointer-events: none; filter: grayscale(1) contrast(1.35) brightness(1.02); }
+  /* Terrain shading only: the #shade filter turns the terrain tiles' own sea (and coastline) white, so the
+     country shapes alone decide where the coast is. */
+  .leaflet-pane.relief-pane { mix-blend-mode: multiply; pointer-events: none; filter: url(#shade); }
   /* Country and ocean names; smaller countries appear as you zoom in */
   .clab span { position: absolute; transform: translate(-50%, -50%); white-space: nowrap; display: none;
     font: 12px Georgia, serif; font-variant: small-caps; letter-spacing: .12em; color: #3a2614;
@@ -129,6 +131,11 @@
 </style>
 </head>
 <body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true"><filter id="shade" color-interpolation-filters="sRGB">
+  <feColorMatrix in="SourceGraphic" type="matrix" values="0.2928 0.9848 0.0994 0 -0.1785  0.2928 0.9848 0.0994 0 -0.1785  0.2928 0.9848 0.0994 0 -0.1785  0 0 0 1 0" result="g"/>
+  <feColorMatrix in="SourceGraphic" type="matrix" values="0 0 0 0 1  0 0 0 0 1  0 0 0 0 1  -7.35 0 7.35 0 -0.294" result="sea"/>
+  <feComposite in="sea" in2="g" operator="over"/>
+</filter></svg>
 <div id="lock">
   <form id="lock-form" autocomplete="off">
     <h2>Greg Wong</h2>
@@ -171,21 +178,28 @@
   map.createPane('land').classList.add('land-pane'); map.getPane('land').style.zIndex = 350;
   const css = v => getComputedStyle(document.documentElement).getPropertyValue(v).trim();
   // Country shapes (compact TopoJSON): a lightly simplified file first, full detail when you zoom in.
-  let land = null, visitedPts = [], detailed = false;
-  function loadLand(url) {
+  let land = null, visitedPts = [], detailed = 0, shown = -1;
+  function loadLand(url, level) {
     return fetch(url).then(r => r.json()).then(t => topojson.feature(t, t.objects.countries)).then(geo => {
       const layer = L.geoJSON(geo, { pane: 'land', interactive: false,
         style: () => ({ fillColor: css('--land'), fillOpacity: 1, color: 'rgba(95,65,35,.55)', weight: 0.8 }) });
+      if (level < shown) return;   // a more detailed file already arrived
+      shown = level;
       colorVisited(layer); layer.addTo(map);
       if (land) map.removeLayer(land);
       land = layer;
     });
   }
-  loadLand('countries-lite.topo.json');
-  map.on('zoomend', () => { if (!detailed && map.getZoom() >= 5) { detailed = true; loadLand('countries-full.topo.json'); } });
+  loadLand('countries-lite.topo.json', 0);
+  // Three steps: lite for the world view, full 1:50m from zoom 5, 1:10m from zoom 7 (only when zoomed in close).
+  map.on('zoomend', () => {
+    const z = map.getZoom();
+    if (detailed < 1 && z >= 5) { detailed = 1; loadLand('countries-full.topo.json', 1); }
+    if (detailed < 2 && z >= 7) { detailed = 2; loadLand('countries-10m.topo.json', 2); }
+  });
   ['relief', 'relief2'].forEach((name, i) => {   // two layers so the shading reads at world scale
     const p = map.createPane(name); p.classList.add('relief-pane'); p.style.zIndex = 360 + i;
-    // Fill gaps between tiles with Esri's own ocean color so the sea darkens evenly.
+    // Fill gaps between tiles with Esri's own ocean color (the #shade filter turns it white).
     L.rectangle(WORLD, { pane: name, interactive: false, stroke: false, fillColor: '#9ebcd8', fillOpacity: 1 }).addTo(map);
     L.tileLayer('https://services.arcgisonline.com/ArcGIS/rest/services/World_Shaded_Relief/MapServer/tile/{z}/{y}/{x}',
       { pane: name, maxNativeZoom: 13, noWrap: true, bounds: WORLD, attribution: i ? '' : 'Terrain &copy; Esri' }).addTo(map);
