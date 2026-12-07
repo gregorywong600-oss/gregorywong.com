@@ -27,9 +27,15 @@
   .clab.ocean span { display: block; color: rgba(200,214,232,.55); font-style: italic; font-variant: normal;
     letter-spacing: .08em; text-shadow: none; }
   [data-z="2"] .clab.r2 span, [data-z="3"] .clab.r2 span, [data-z="3"] .clab.r3 span,
-  [data-z="4"] .clab span, [data-z="5"] .clab span { display: block; }
-  [data-z="5"] .clab span { font-size: 14px; }
-  [data-z="5"] .clab.ocean span { display: none; }
+  [data-z="4"] .clab span, [data-z="5"] .clab span, [data-z="6"] .clab span, [data-z="7"] .clab span { display: block; }
+  [data-z="5"] .clab span, [data-z="6"] .clab span, [data-z="7"] .clab span { font-size: 14px; }
+  [data-z="5"] .clab.ocean span, [data-z="6"] .clab.ocean span, [data-z="7"] .clab.ocean span { display: none; }
+  /* State and province names (visited countries only) */
+  .slab span { position: absolute; transform: translate(-50%, -50%); white-space: nowrap; display: none;
+    font: italic 11px Georgia, serif; letter-spacing: .04em; color: rgba(58,36,18,.78);
+    text-shadow: 0 0 3px rgba(236,222,196,.9); }
+  [data-z="4"] .slab.s4 span, [data-z="5"] .slab.s4 span, [data-z="5"] .slab.s5 span,
+  [data-z="6"] .slab.s4 span, [data-z="6"] .slab.s5 span, [data-z="7"] .slab span { display: block; }
   /* Soft vignette so the edges feel like paper */
   .vignette { display: none; position: absolute; inset: 0; z-index: 400; pointer-events: none;
     background: radial-gradient(ellipse at center, rgba(246,239,225,0) 55%, rgba(120,90,55,.22) 100%); }
@@ -185,7 +191,8 @@
   });
   // Cover anything drawn past the 180° edges so only one world shows.
   map.createPane('curtain').style.zIndex = 370;
-  [[[-90, -1080], [90, -180]], [[-90, 180], [90, 1080]]].forEach(b =>
+  // ...and below 60°S, so Antarctica never shows.
+  [[[-90, -1080], [90, -180]], [[-90, 180], [90, 1080]], [[-90, -1080], [-60, 1080]], [[85, -1080], [90, 1080]]].forEach(b =>
     L.rectangle(b, { pane: 'curtain', interactive: false, stroke: false, fillColor: '#1b2a41', fillOpacity: 1 }).addTo(map));
   map.createPane('labels').style.zIndex = 450; map.getPane('labels').style.pointerEvents = 'none';
   const label = (n, lat, lng, cls) => L.marker([lat, lng], { pane: 'labels', interactive: false, keyboard: false,
@@ -193,7 +200,20 @@
   fetch('labels.json').then(r => r.json()).then(ls => ls.forEach(([n, lat, lng, r]) => label(n, lat, lng, 'r' + r)));
   [['Pacific Ocean', 5, -140], ['Atlantic Ocean', 15, -38], ['Indian Ocean', -20, 78], ['Pacific Ocean', 10, 160]]
     .forEach(([n, lat, lng]) => label(n, lat, lng, 'ocean'));
-  const zoomClass = () => { const z = map.getZoom(); map.getContainer().dataset.z = z >= 5 ? 5 : z >= 4 ? 4 : z >= 3 ? 3 : 2; };
+  const zoomClass = () => { const z = map.getZoom(); map.getContainer().dataset.z = z >= 7 ? 7 : z >= 6 ? 6 : z >= 5 ? 5 : z >= 4 ? 4 : z >= 3 ? 3 : 2; };
+
+  // States and provinces of visited countries: dotted borders from zoom 3, names from zoom 4. Loaded on first use.
+  map.createPane('states').style.zIndex = 355; map.getPane('states').style.pointerEvents = 'none';
+  let statesLoaded = false;
+  map.on('zoomend', () => {
+    if (statesLoaded || map.getZoom() < 3) return;
+    statesLoaded = true;
+    fetch('states-lines.json').then(r => r.json()).then(geo => L.geoJSON(geo, { pane: 'states', interactive: false,
+      style: { color: 'rgba(85,55,28,.6)', weight: 0.9, dashArray: '2 3', fill: false } }).addTo(map));
+    fetch('states-labels.json').then(r => r.json()).then(ls => ls.forEach(([n, lat, lng, t]) =>
+      L.marker([lat, lng], { pane: 'labels', interactive: false, keyboard: false,
+        icon: L.divIcon({ className: 'slab s' + t, html: '<span>' + n + '</span>', iconSize: [0, 0] }) }).addTo(map)));
+  });
   map.on('zoomend', zoomClass); zoomClass();
 
   // Highlight countries that hold at least one pin (nudging coastal pins that sit just offshore).
